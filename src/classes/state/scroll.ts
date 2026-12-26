@@ -1,10 +1,7 @@
-import { ScrollEventData as IScrollEventData } from '../../interfaces/index';
-
 export class ScrollModel {
-  previous: IScrollEventData | null;
-  current: IScrollEventData | null;
-
-  scrollTimer: ReturnType<typeof setTimeout> | null;
+  eventTime: number;
+  throttleTime: number;
+  scrollTimer: ReturnType<typeof setTimeout> | null = null;
 
   syntheticPosition: number | null;
   syntheticFulfill: boolean;
@@ -18,8 +15,7 @@ export class ScrollModel {
   }
 
   reset(): void {
-    this.previous = null;
-    this.current = null;
+    this.eventTime = this.throttleTime = -Infinity;
     this.syntheticPosition = null;
     this.syntheticFulfill = false;
     this.positionBeforeAsync = null;
@@ -29,7 +25,7 @@ export class ScrollModel {
   }
 
   stop(): void {
-    if (this.scrollTimer) {
+    if (this.scrollTimer !== null) {
       clearTimeout(this.scrollTimer);
       this.scrollTimer = null;
     }

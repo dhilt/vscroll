@@ -1,18 +1,35 @@
 import { BaseProcessFactory, CommonProcess, ProcessStatus } from './misc/index';
 import { Scroller } from '../scroller';
-import { Direction } from '../inputs/index';
-import { ScrollEventData, ScrollerWorkflow } from '../interfaces/index';
+import { ScrollerWorkflow } from '../interfaces/index';
 
 export default class Scroll extends BaseProcessFactory(CommonProcess.scroll) {
   static run(scroller: Scroller, _payload?: { event?: Event }): void {
-    const { workflow, viewport } = scroller;
+    const { workflow, viewport, state, settings, logger } = scroller;
     const position = viewport.scrollPosition;
 
     if (Scroll.onSynthetic(scroller, position)) {
       return;
     }
 
-    Scroll.onThrottle(scroller, position, () => Scroll.onScroll(scroller, workflow));
+    const { scroll } = state;
+    scroll.eventTime = Date.now();
+    const delay = settings.throttle - (scroll.eventTime - scroll.throttleTime);
+    logger.log(() => ['scroll', position, delay > 0 ? `${delay}ms delay` : '0ms']);
+
+    if (delay > 0) {
+      if (scroll.scrollTimer === null) {
+        scroll.scrollTimer = setTimeout(() => {
+          logger.log(() => ['scroll timer', viewport.scrollPosition]);
+          Scroll.onScroll(scroller, workflow);
+        }, delay);
+      }
+      return;
+    }
+
+    if (scroll.scrollTimer !== null) {
+      clearTimeout(scroll.scrollTimer);
+    }
+    Scroll.onScroll(scroller, workflow);
   }
 
   static onSynthetic(scroller: Scroller, position: number): boolean {
@@ -40,77 +57,17 @@ export default class Scroll extends BaseProcessFactory(CommonProcess.scroll) {
     return false;
   }
 
-  static onThrottle(scroller: Scroller, position: number, done: () => void): void {
-    const { state, settings, logger } = scroller;
-    const { scroll } = state;
-    scroll.current = Scroll.getScrollEvent(position, scroll.previous);
-    const { direction, time } = scroll.current;
-    const timeDiff = scroll.previous ? time - scroll.previous.time : Infinity;
-    const delta = settings.throttle - timeDiff;
-    const shouldDelay = isFinite(delta) && delta > 0;
-    const alreadyDelayed = !!scroll.scrollTimer;
-    logger.log(() => [
-      direction === Direction.backward ? '\u2934' : '\u2935',
-      position,
-      shouldDelay ? timeDiff + 'ms' : '0ms',
-      shouldDelay ? (alreadyDelayed ? 'delayed' : `/ ${delta}ms delay`) : ''
-    ]);
-    if (!shouldDelay) {
-      if (scroll.scrollTimer) {
-        clearTimeout(scroll.scrollTimer);
-        scroll.scrollTimer = null;
-      }
-      done();
-      return;
-    }
-    if (!alreadyDelayed) {
-      scroll.scrollTimer = setTimeout(() => {
-        logger.log(() => {
-          const curr = Scroll.getScrollEvent(scroller.viewport.scrollPosition, scroll.current);
-          return [
-            curr.direction === Direction.backward ? '\u2934' : '\u2935',
-            curr.position,
-            curr.time - time + 'ms',
-            'triggered by timer set on',
-            position
-          ];
-        });
-        scroll.scrollTimer = null;
-        done();
-      }, delta);
-    }
-  }
-
-  static getScrollEvent(position: number, previous: ScrollEventData | null): ScrollEventData {
-    const time = Number(new Date());
-    let direction: Direction | null = Direction.forward;
-    if (previous) {
-      if (position === previous.position) {
-        direction = previous.direction;
-      } else if (position < previous.position) {
-        direction = Direction.backward;
-      }
-    }
-    return { position, direction, time };
-  }
-
   static onScroll(scroller: Scroller, workflow: ScrollerWorkflow): void {
     const { scroll, cycle } = scroller.state;
-    scroll.previous = { ...(scroll.current as ScrollEventData) };
-    scroll.current = null;
+    scroll.scrollTimer = null;
+    // Measure the next interval from the latest event, even if the timer ran late.
+    scroll.throttleTime = scroll.eventTime;
 
     if (cycle.busy.get()) {
-      scroller.logger.log(() => [
-        'skipping scroll',
-        (scroll.previous as ScrollEventData).position,
-        '[pending]'
-      ]);
+      scroller.logger.log(() => ['skipping scroll', '[pending]']);
       return;
     }
 
-    workflow.call({
-      process: Scroll.process,
-      status: ProcessStatus.next
-    });
+    workflow.call({ process: Scroll.process, status: ProcessStatus.next });
   }
 }

@@ -47,7 +47,7 @@ import type {
 } from './adapter';
 import type { Settings, DevSettings } from './settings';
 import type { IRoutines, RoutinesClassType } from './routines';
-import type { ScrollEventData, State } from './state';
+import type { State } from './state';
 import type {
   ProcessName,
   ProcessClass,
@@ -112,7 +112,6 @@ export type {
   DevSettings,
   IRoutines,
   RoutinesClassType,
-  ScrollEventData,
   State,
   ProcessName,
   ProcessClass,
